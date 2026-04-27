@@ -1,0 +1,89 @@
+1. Thiết kế CSDL (ERD)
+
+Hệ thống sử dụng 3 bảng chính:
+
+Bảng User
+id (PK): mã người dùng
+name: tên người dùng
+
+Lưu thông tin người sử dụng hệ thống
+
+Bảng Voucher
+id (PK): mã voucher
+code: mã giảm giá (unique)
+quantity: số lượt còn lại
+status: trạng thái (ACTIVE / INACTIVE)
+expiryDate: ngày hết hạn
+
+Lưu thông tin mã giảm giá
+
+Bảng User_Voucher (bảng trung gian)
+id (PK)
+user_id (FK → User)
+voucher_id (FK → Voucher)
+
+Lưu lịch sử user đã sử dụng voucher
+
+Quan hệ giữa các bảng
+Một User có thể sử dụng nhiều voucher
+Một Voucher có thể được nhiều user sử dụng
+Quan hệ N-N được tách qua bảng User_Voucher
+2. Chiến lược xử lý Concurrency
+a. Nguyên nhân lỗi “vượt quá số lượng”
+
+Lỗi xảy ra do Race Condition (tranh chấp dữ liệu):
+
+Khi nhiều người dùng cùng lúc bấm "Áp dụng voucher"
+Hệ thống thực hiện:
+Đọc quantity từ database
+Kiểm tra còn > 0
+Trừ đi 1
+
+Vấn đề:
+
+Nhiều request cùng đọc giá trị quantity = 1
+Tất cả đều thấy hợp lệ
+Cùng trừ → dẫn đến nhiều người dùng thành công
+
+Kết quả: số lượt sử dụng vượt quá giới hạn (oversell)
+
+b. Giải pháp lựa chọn: Pessimistic Locking
+
+Sử dụng cơ chế khóa trong database:
+
+@Lock(LockModeType.PESSIMISTIC_WRITE)
+c. Cách hoạt động
+Khi một request lấy voucher:
+→ hệ thống khóa dòng dữ liệu đó lại
+Các request khác:
+→ phải chờ cho đến khi transaction hiện tại hoàn thành
+
+Đảm bảo:
+
+Tại một thời điểm chỉ có 1 request được phép sửa quantity
+d. So sánh với Optimistic Locking
+Optimistic (@Version):
+Cho phép nhiều request chạy song song
+Nếu xung đột → ném lỗi
+Pessimistic:
+Khóa ngay từ đầu
+Không cho request khác truy cập
+
+Với bài toán Flash Sale:
+
+Số lượng ít (ví dụ: 10 mã)
+Lượng truy cập lớn cùng lúc
+
+Pessimistic Locking phù hợp hơn vì:
+
+Tránh oversell tuyệt đối
+Dễ kiểm soát logic
+3. Kết luận
+Thiết kế gồm 3 bảng: User, Voucher, User_Voucher
+Sử dụng bảng trung gian để chống gian lận (mỗi user chỉ dùng 1 lần)
+Áp dụng Pessimistic Locking để:
+Ngăn race condition
+Đảm bảo không vượt quá số lượng voucher
+Giải pháp đảm bảo:
+Tính chính xác dữ liệu
+Tính ổn định của hệ thống khi có nhiều người truy cập cùng lúc
